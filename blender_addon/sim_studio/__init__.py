@@ -46,7 +46,8 @@ class SIMSTUDIO_OT_import(bpy.types.Operator, ImportHelper):
     preset: EnumProperty(name="布光", items=[('NONE', "不布光", "只导入小人")] + studio.PRESET_ITEMS, default='CLEAN')
 
     def invoke(self, context, event):
-        folder = os.path.expanduser("~/Documents/Electronic Arts/SimRipperMac/export/")
+        tool = extract.tool_path()
+        folder = os.path.join(extract.export_folder(tool), "") if tool else ""
         if not self.filepath and os.path.isdir(folder):
             self.filepath = folder
         return super().invoke(context, event)

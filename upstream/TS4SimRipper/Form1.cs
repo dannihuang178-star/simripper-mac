@@ -484,7 +484,7 @@ namespace TS4SimRipper
         private void DisplaySim(TS4SaveGame.SimData sim, SimOccult occultState)
         {
             string executingPath = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            string logPath = Path.Combine(executingPath, "SimBuilderLog.txt");
+            string logPath = Path.Combine(Path.GetTempPath(), $"SimBuilderLog_{Environment.ProcessId}.txt");   // mac: the program folder may be read-only
             if (log != null && log.CanWrite) log.Close();
             try
             {

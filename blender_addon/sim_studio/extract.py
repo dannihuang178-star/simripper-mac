@@ -12,7 +12,8 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntPropert
 
 from . import studio
 
-DEFAULT_TOOL = "~/Documents/Electronic Arts/SimRipperMac/simripper"
+DEFAULT_TOOL = "~/Documents/Electronic Arts/SimRipperMac/simripper"         # built from source
+BUNDLED_TOOL = os.path.join(os.path.dirname(__file__), "bin", "simripper")  # included in release downloads
 OUTFITS = {"Everyday": "日常", "Formal": "正装", "Athletic": "运动", "Sleep": "睡衣", "Party": "派对", "Nude": "裸体", "Career": "职业",
            "Situation": "情境", "Uniform": "制服", "Swimwear": "泳装", "HotWeather": "炎热天气", "ColdWeather": "寒冷天气"}
 AGES = {"Baby": "新生儿", "Infant": "婴儿", "Toddler": "幼儿", "Child": "儿童", "Teen": "青少年", "YoungAdult": "青年", "Adult": "成年", "Elder": "老年"}
@@ -26,11 +27,18 @@ _job = None
 
 def tool_path():
     prefs = bpy.context.preferences.addons.get(__package__)
-    for path in (prefs.preferences.tool if prefs else "", DEFAULT_TOOL, shutil.which("simripper") or ""):
+    for path in (prefs.preferences.tool if prefs else "", DEFAULT_TOOL, BUNDLED_TOOL, shutil.which("simripper") or ""):
         path = os.path.abspath(os.path.expanduser(path)) if path else ""
         if path and os.path.isfile(path):
             return path
     return None
+
+
+def export_folder(tool):
+    """Next to a source build; the add-on's own folder is replaced by updates, so a bundled tool uses Documents."""
+    if tool == BUNDLED_TOOL:
+        return os.path.expanduser("~/Documents/Sim Studio")
+    return os.path.join(os.path.dirname(os.path.realpath(tool)), "export")
 
 
 class Job:
@@ -38,7 +46,11 @@ class Job:
 
     def __init__(self, args):
         self.lines, self.errors, self.output, self.cancelled = queue.Queue(), [], [], False
-        self.process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        if args[0] == BUNDLED_TOOL and not os.access(BUNDLED_TOOL, os.X_OK):
+            os.chmod(BUNDLED_TOOL, 0o755)       # unpacking a zip can drop the executable flag
+        # Without a limit .NET lets temporary images pile up to 6 GB: 5 GB for HQ textures, else 3 GB.
+        env = {**os.environ, "DOTNET_GCHeapHardLimit": "0x140000000" if "--hq" in args else "0xC0000000"}
+        self.process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
         self.threads = [threading.Thread(target=self._read, args=(self.process.stdout, self.lines.put), daemon=True),
                         threading.Thread(target=self._read, args=(self.process.stderr, self.errors.append), daemon=True)]
         for t in self.threads:
@@ -266,7 +278,7 @@ class SIMSTUDIO_OT_extract(Background, bpy.types.Operator):
         sim, tool = state.selected(), tool_path()
         self.limit, self.path = .08, None
         self.preset = state.preset
-        folder = os.path.join(os.path.dirname(os.path.realpath(tool)), "export") if tool else ""
+        folder = export_folder(tool) if tool else ""
         args = ["export", sim.sim_id, "--save", state.save, "--outfit", state.outfit, "--out", folder]
         if state.hq:
             args.append("--hq")

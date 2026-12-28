@@ -3,3 +3,5 @@ obj/
 export/
 .DS_Store
 __pycache__/
+dist/
+blender_addon/*.zip
