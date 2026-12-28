@@ -5,7 +5,7 @@ import bpy
 from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty, PointerProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import materials, studio
+from . import extract, materials, studio
 
 
 def refresh_materials(self, context):
@@ -37,7 +37,7 @@ def report_lines(op, lines):
 
 class SIMSTUDIO_OT_import(bpy.types.Operator, ImportHelper):
     bl_idname = "sim_studio.import_sim"
-    bl_label = "导入小人"
+    bl_label = "导入 .glb 文件"
     bl_description = "导入 simripper 导出的 .glb，自动配好材质和布光"
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -69,6 +69,9 @@ class SIMSTUDIO_OT_import(bpy.types.Operator, ImportHelper):
             self.report({'ERROR'}, "文件里没有小人骨架")
             return {'CANCELLED'}
         rig["sim_studio"] = True
+        others = [o.location.x for o in context.scene.objects if o != rig and o.type == 'ARMATURE' and o.get("sim_studio") and abs(o.location.y) < .5]
+        if others:      # stand next to the sims that are already there
+            rig.location.x = max(others) + 1.1
         rig.data.display_type = 'STICK'
 
         count = materials.setup({s.material for o in new if o.type == 'MESH' for s in o.material_slots if s.material})
@@ -145,9 +148,7 @@ class SIMSTUDIO_PT_panel(bpy.types.Panel):
 
     def draw(self, context):
         s, layout = context.scene.sim_studio, self.layout
-        row = layout.row()
-        row.scale_y = 1.6
-        row.operator("sim_studio.import_sim", icon='IMPORT')
+        extract.draw(layout, context)
         if studio.find_rig(context) is None:
             return
         box = layout.box()
@@ -180,18 +181,21 @@ def file_menu(self, context):
     self.layout.operator("sim_studio.import_sim", text="Sims 4 小人 (.glb)")
 
 
-CLASSES = (SimStudioSettings, SIMSTUDIO_OT_import, SIMSTUDIO_OT_light, SIMSTUDIO_OT_frame, SIMSTUDIO_OT_quality, SIMSTUDIO_PT_panel)
+CLASSES = (SimStudioSettings, SIMSTUDIO_OT_import, SIMSTUDIO_OT_light, SIMSTUDIO_OT_frame, SIMSTUDIO_OT_quality, SIMSTUDIO_PT_panel) + extract.CLASSES
 
 
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
     bpy.types.Scene.sim_studio = PointerProperty(type=SimStudioSettings)
+    bpy.types.WindowManager.sim_extract = PointerProperty(type=extract.SimExtractState)
     bpy.types.TOPBAR_MT_file_import.append(file_menu)
 
 
 def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(file_menu)
+    extract.stop()
+    del bpy.types.WindowManager.sim_extract
     del bpy.types.Scene.sim_studio
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

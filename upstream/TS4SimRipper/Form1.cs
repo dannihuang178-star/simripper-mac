@@ -612,6 +612,7 @@ namespace TS4SimRipper
             Outfits_comboBox.SelectedIndexChanged -= Outfits_comboBox_SelectedIndexChanged;
             outfitIndex = categoryIndex + (int)sim.current_outfit_index;
             if (outfitIndex > Outfits_comboBox.Items.Count - 1) outfitIndex = 0;
+            if (requestedOutfit >= 0 && requestedOutfit < Outfits_comboBox.Items.Count) outfitIndex = requestedOutfit;   // mac: assemble the chosen outfit right away
             Outfits_comboBox.SelectedIndex = outfitIndex;
             Outfits_comboBox.SelectedIndexChanged += Outfits_comboBox_SelectedIndexChanged;
 

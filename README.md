@@ -27,9 +27,14 @@ File → Import → glTF 2.0，选 `.glb`，贴图已经包含在文件里。要
 
 ## Blender 插件 Sim Studio
 
-安装：Blender 5.0 或更新版本，Edit → Preferences → Get Extensions → 右上角箭头 → Install from Disk，选 `blender_addon/sim_studio-1.0.0.zip`。也可以把 zip 直接拖进 Blender 窗口。
+安装：Blender 5.0 或更新版本，Edit → Preferences → Get Extensions → 右上角箭头 → Install from Disk，选 `blender_addon/sim_studio-1.1.0.zip`。也可以把 zip 直接拖进 Blender 窗口。
 
-使用：在 3D 视图按 N 打开侧边栏，点 **Sims → 导入小人**，选 `.glb`。骨骼方向、材质、布光和镜头会自动设好。
+使用：在 3D 视图按 N 打开侧边栏，点 **Sims**：
+
+1. 点刷新按钮读取存档，选存档、小人和服装。
+2. 点 **导出并导入**。导出在后台进行，完成后骨骼方向、材质、布光和镜头会自动设好。
+
+已经导出过的文件可以用 **导入 .glb 文件** 直接打开。插件默认在 `~/Documents/Electronic Arts/SimRipperMac/` 里找 `simripper`，放在别处的话，在插件设置里选择它的位置。
 
 - 布光：奶白清透、窗边侧光、韩式证件照、粉调爱豆
 - 镜头：特写、半身、全身
@@ -55,6 +60,6 @@ File → Import → glTF 2.0，选 `.glb`，贴图已经包含在文件里。要
 - 在 Blender 5.3.1 里测试过成人、老人、儿童和猫；狗、马、幼儿、婴儿和神秘生物还没试过
 - 眼球材质只用于人类小人，宠物和狼人用普通毛皮材质
 - 还没有和 Windows 原版的输出逐像素对比过；贴图缩放算法是自己写的，边缘可能有细微差别
-- 没有界面，没有原版的 Troubleshoot 打包功能
+- 没有原版的 Troubleshoot 打包功能
 
 许可证：GPL-3.0，与原版相同。

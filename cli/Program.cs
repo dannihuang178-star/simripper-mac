@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using ProtoBuf;
 using s4pi.Package;
 using EA.Sims4.Persistence;
@@ -13,9 +14,11 @@ namespace TS4SimRipper
     {
         const string Usage = @"SimRipper for macOS (prototype, based on TS4 SimRipper by CmarNYC)
 
-  simripper list   [--all] [--save FILE]
+  simripper saves  [--json]
+  simripper list   [--all] [--json] [--save FILE]
   simripper export NAME_OR_ID [--format glb|dae|both] [--out DIR] [--outfit N] [--hq] [--no-mods] [--save FILE]
 
+  --json       machine readable output, used by the Blender add-on
   --all        list every sim in the save, not only played households
   --save FILE  save file to read (default: the most recently written Slot_*.save)
   --out DIR    where to put the result (default: ./export)
@@ -34,15 +37,16 @@ Game files, saves and mods are only read, never changed.";
         {
             try { return Run(argv); }
             catch (UsageException e) { Console.Error.WriteLine("Error: " + e.Message); return 2; }
+            catch (Exception e) { Console.Error.WriteLine($"Error: {e.Message}\n{e}"); return 1; }
         }
 
-        sealed class UsageException : Exception { public UsageException(string m) : base(m) { } }
+        internal sealed class UsageException : Exception { public UsageException(string m) : base(m) { } }
 
         static int Run(string[] argv)
         {
             string docs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents/Electronic Arts/The Sims 4");
             string game = "/Applications/EA Games/The Sims 4.app", save = null, output = "export", format = "glb";
-            bool all = false, hq = false, separate = false, mods = true;
+            bool all = false, json = false, hq = false, separate = false, mods = true;
             int? outfit = null;
             var rest = new List<string>();
             for (int i = 0; i < argv.Length; i++)
@@ -51,6 +55,7 @@ Game files, saves and mods are only read, never changed.";
                 switch (argv[i])
                 {
                     case "--all": all = true; break;
+                    case "--json": json = true; break;
                     case "--hq": hq = true; break;
                     case "--separate": separate = true; break;
                     case "--no-mods": mods = false; break;
@@ -67,11 +72,13 @@ Game files, saves and mods are only read, never changed.";
                 }
             }
             string command = rest.FirstOrDefault();
-            if (command != "list" && command != "export") { Console.WriteLine(Usage); return 2; }
+            if (command != "saves" && command != "list" && command != "export") { Console.WriteLine(Usage); return 2; }
+            if (command == "saves") { Saves(Path.Combine(docs, "saves"), json); return 0; }
 
             save ??= NewestSave(Path.Combine(docs, "saves"));
             if (!File.Exists(save)) throw new UsageException("save file not found: " + save);
             SaveGameData data = ReadSave(save);
+            if (command == "list" && json) { ListJson(data); return 0; }
             Console.WriteLine($"Save: {Path.GetFileName(save)}  \"{data.save_slot?.slot_name}\"  ({data.sims.Count} sims)");
 
             if (command == "list") { List(data, all); return 0; }
@@ -100,6 +107,62 @@ Game files, saves and mods are only read, never changed.";
             if (!Directory.Exists(dir)) throw new UsageException("saves folder not found: " + dir);
             return new DirectoryInfo(dir).GetFiles("Slot_*.save").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName
                 ?? throw new UsageException("no save files in " + dir);
+        }
+
+        static void Saves(string dir, bool json)
+        {
+            if (!Directory.Exists(dir)) throw new UsageException("saves folder not found: " + dir);
+            var found = new List<object>();
+            foreach (var f in new DirectoryInfo(dir).GetFiles("Slot_*.save").OrderByDescending(f => f.LastWriteTimeUtc))
+            {
+                string name;
+                try { name = ReadSave(f.FullName).save_slot?.slot_name ?? ""; }
+                catch (Exception e) { Console.Error.WriteLine($"[!] {f.Name}: {e.Message}"); continue; }
+                found.Add(new { file = f.FullName, name, modified = f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") });
+                if (!json) Console.WriteLine($"  {f.LastWriteTime:yyyy-MM-dd HH:mm}  {f.Name}  \"{name}\"");
+            }
+            if (json) Console.WriteLine(JsonSerializer.Serialize(found));
+        }
+
+        static void ListJson(SaveGameData data)
+        {
+            var played = data.households.Where(h => h.is_player).Select(h => h.household_id).ToHashSet();
+            Console.WriteLine(JsonSerializer.Serialize(data.sims.Select(s =>
+            {
+                var (outfits, current) = Outfits(s);
+                return new
+                {
+                    id = s.sim_id.ToString(), name = Name(s), household = s.household_name ?? "", played = played.Contains(s.household_id),
+                    age = ((AgeGender)s.age).ToString(), gender = ((AgeGender)s.gender).ToString(),
+                    species = s.extended_species > 1 ? ((Species)s.extended_species).ToString() : "Human", outfits, current
+                };
+            })));
+        }
+
+        /// <summary>Outfit names in the order that export numbers them; follows Form1.DisplaySim.</summary>
+        static (List<string> names, int current) Outfits(SimData s)
+        {
+            var list = s.outfits?.outfits;
+            var tracker = s.attributes?.occult_tracker;
+            var form = tracker?.occult_sim_infos?.LastOrDefault(o => o.occult_type == tracker.current_occult_types);
+            if (form != null && (SimOccult)form.occult_type != SimOccult.Human && (SimOccult)form.occult_type != SimOccult.Spellcaster) list = form.outfits?.outfits;
+            var names = new List<string>();
+            int start = 0, count = 1;
+            uint? last = null;
+            for (int o = 0; list != null && o < list.Count; o++)
+            {
+                if (list[o].parts?.ids == null) continue;
+                uint category = (uint)list[o].category;
+                if (category == last) count++;
+                else
+                {
+                    count = 1; last = category;
+                    if (category == (uint)s.current_outfit_type) start = o;
+                }
+                names.Add(((OutfitCategory)category).ToString() + (count > 1 ? count.ToString() : ""));
+            }
+            int current = start + (int)s.current_outfit_index;
+            return (names, current < names.Count ? current : 0);
         }
 
         static SaveGameData ReadSave(string path)
@@ -141,6 +204,8 @@ Game files, saves and mods are only read, never changed.";
 
     public partial class Form1
     {
+        int requestedOutfit = -1;
+
         internal void Export(string save, ulong simId, string dir, int? outfit, string format, Stopwatch clock)
         {
             void Note(string t) => Console.WriteLine($"[{clock.Elapsed.TotalSeconds,5:0.0}s] {t}");
@@ -149,12 +214,9 @@ Game files, saves and mods are only read, never changed.";
             System.Windows.Forms.FileDialog.Answer = save;
             SaveGameFile_button_Click(this, EventArgs.Empty);
             sims_listBox.SelectedIndex = sims_listBox.Items.FindIndex(x => ((SimListing)x).sim.sim_id == simId);
+            requestedOutfit = outfit ?? -1;
             sims_listBox_SelectedIndexChanged(this, EventArgs.Empty);
-            if (outfit.HasValue && outfit != outfitIndex)
-            {
-                if (outfit < 0 || outfit >= Outfits_comboBox.Items.Count) throw new ArgumentException($"--outfit must be between 0 and {Outfits_comboBox.Items.Count - 1}");
-                Outfits_comboBox.SelectedIndex = outfit.Value;
-            }
+            if (outfit.HasValue && outfit != outfitIndex) throw new Program.UsageException($"--outfit must be between 0 and {Outfits_comboBox.Items.Count - 1}");
             Note("Sim assembled");
             for (int i = 0; i < Outfits_comboBox.Items.Count; i++) Console.WriteLine($"         {(i == outfitIndex ? "*" : " ")} outfit {i}: {Outfits_comboBox.Items[i]}");
 
