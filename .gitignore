@@ -1,0 +1,5 @@
+bin/
+obj/
+export/
+.DS_Store
+__pycache__/

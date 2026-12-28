@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Runs the tool, building it first if needed.
+here=${0:A:h}
+dll="$here/bin/Release/net11.0/simripper.dll"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+if [[ ! -f $dll ]]; then dotnet build "$here/SimRipperMac.csproj" -c Release -v q --nologo >&2 || exit 1; fi
+# Upstream creates many temporary images. A heap limit makes .NET reuse memory instead of growing past 6 GB.
+if [[ -z $DOTNET_GCHeapHardLimit ]]; then
+  export DOTNET_GCHeapHardLimit=0xC0000000                       # 3 GB
+  [[ " $* " == *" --hq "* ]] && export DOTNET_GCHeapHardLimit=0x140000000   # 5 GB
+fi
+exec dotnet "$dll" "$@"
